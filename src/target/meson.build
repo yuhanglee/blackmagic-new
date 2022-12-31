@@ -78,6 +78,7 @@ if is_firmware_build
 		'riscv64': 'RISC-V 64-bit support',
 		'avr': '8-bit AVR support',
 		'at32f4': 'Arterytek parts',
+		'atxmega': 'ATXMega support',
 		'apollo3': 'Ambiq Apollo3 parts',
 		'ch32': 'WinChipHead CH32 ARM Cortex parts',
 		'ch32v': 'WinChipHead CH32 RISC-V parts',
@@ -184,6 +185,11 @@ target_apollo3 = declare_dependency(
 	sources: files('apollo3.c'),
 	compile_args: ['-DCONFIG_APOLLO3=1'],
 	dependencies: target_cortexm,
+)
+
+target_atxmega = declare_dependency(
+	sources: files('atxmega.c'),
+	dependencies: target_avr,
 )
 
 target_ch579 = declare_dependency(
@@ -439,6 +445,7 @@ libbmd_target_deps = [
 	target_avr,
 	# Enable all targets for libbmd
 	target_apollo3,
+	target_atxmega,
 	target_at32f4,
 	target_ch32,
 	target_ch32v,
