@@ -419,6 +419,14 @@ const jtag_dev_descr_s dev_descr[] = {
 		.idmask = 0x0fffffffU,
 #if ENABLE_DEBUG == 1
 		.descr = "Nuclei Systems RISC-V DTM.",
+		.handler = riscv_jtag_dtm_handler,
+	},
+	{
+		.idcode = 0x00005c25U,
+		.idmask = 0x0fffffffU,
+#if ENABLE_DEBUG == 1
+		.descr = "RISC-V debug v0.13.",
+#endif
 #endif
 		.handler = riscv_jtag_dtm_handler,
 	},
