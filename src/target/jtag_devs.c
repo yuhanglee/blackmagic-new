@@ -429,6 +429,11 @@ const jtag_dev_descr_s dev_descr[] = {
 #endif
 #endif
 		.handler = riscv_jtag_dtm_handler,
+		.ir_quirks =
+			{
+				.ir_length = 5,
+				.ir_value = 0x0005U,
+			},
 	},
 #endif // CONFIG_RISCV
 #if defined(CONFIG_CORTEXAR) && defined(CONFIG_TI_ICEPICK)
