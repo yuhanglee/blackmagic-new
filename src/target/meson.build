@@ -82,6 +82,7 @@ if is_firmware_build
 		'ch32v': 'WinChipHead CH32 RISC-V parts',
 		'ch579': 'WinChipHead CH579 parts',
 		'efm': 'Energy Micro parts',
+		'esp32': 'Espressif parts',
 		'gd32': 'GigaDevice parts',
 		'hc32': 'HC32 parts',
 		'lpc': 'LPC series parts',
@@ -192,6 +193,11 @@ target_efm = declare_dependency(
 	) + efm32_stub,
 	compile_args: ['-DCONFIG_EFM32=1'],
 	dependencies: target_cortexm,
+)
+
+target_esp32 = declare_dependency(
+	sources: files('esp32c3.c'),
+	dependencies: target_riscv32,
 )
 
 target_hc32 = declare_dependency(
@@ -437,6 +443,7 @@ libbmd_target_deps = [
 	target_ch32v,
 	target_ch579,
 	target_efm,
+	target_esp32,
 	target_gd32,
 	target_hc32,
 	target_lpc,

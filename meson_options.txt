@@ -37,6 +37,7 @@ option(
 		'ch32v',
 		'ch579',
 		'efm',
+		'esp32',
 		'gd32',
 		'hc32',
 		'lpc',
