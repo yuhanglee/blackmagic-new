@@ -323,6 +323,15 @@ elif bmda_platform.found()
 		native: is_cross_build and is_firmware_build,
 	)
 	alias_target('bmda', bmda)
+
+	crunch_dep = dependency(
+		'crunch',
+		fallback: 'crunch',
+		required: not is_cross_build,
+		disabler: true,
+		native: true,
+	)
+	subdir('tests', if_found: crunch_dep)
 elif not is_firmware_build
 	error('''
 One or more dependencies for BMDA were not found, and you are not building the firmware.
