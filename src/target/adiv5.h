@@ -259,9 +259,6 @@ void adiv5_ap_unref(adiv5_access_port_s *ap);
 void bmda_adiv5_dp_init(adiv5_debug_port_s *dp);
 void bmda_jtag_dp_init(adiv5_debug_port_s *dp);
 bool bmda_swd_dp_init(adiv5_debug_port_s *dp);
-
-/* BMDA interposition function for JTAG device setup */
-void bmda_add_jtag_dev(uint32_t dev_index, const jtag_dev_s *jtag_dev);
 #endif
 
 /* Data transfer value packing/unpacking helper functions */
