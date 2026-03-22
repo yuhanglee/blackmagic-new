@@ -208,10 +208,12 @@ static imxrt_boot_src_e imxrt_boot_source(uint32_t boot_cfg);
 static bool imxrt_enter_flash_mode(target_s *target);
 static bool imxrt_exit_flash_mode(target_s *target);
 static uint8_t imxrt_spi_build_insn_sequence(target_s *target, uint16_t command, uint16_t length);
-static void imxrt_spi_read(target_s *target, uint16_t command, target_addr_t address, void *buffer, size_t length);
-static void imxrt_spi_write(
-	target_s *target, uint16_t command, target_addr_t address, const void *buffer, size_t length);
-static void imxrt_spi_run_command(target_s *target, uint16_t command, target_addr_t address);
+static void imxrt_spi_read(
+	target_s *target, uint16_t command, target_addr_t address, void *buffer, size_t length, target_addr32_t bank_start);
+static void imxrt_spi_write(target_s *target, uint16_t command, target_addr_t address, const void *buffer,
+	size_t length, target_addr32_t bank_start);
+static void imxrt_spi_run_command(
+	target_s *target, uint16_t command, target_addr_t address, target_addr32_t bank_start);
 static bool imxrt_ident_device(target_s *target);
 
 bool imxrt_probe(target_s *const target)
@@ -278,7 +280,7 @@ bool imxrt_probe(target_s *const target)
 		/* Try to detect the Flash that should be attached */
 		imxrt_enter_flash_mode(target);
 		spi_flash_id_s flash_id;
-		imxrt_spi_read(target, SPI_FLASH_CMD_READ_JEDEC_ID, 0, &flash_id, sizeof(flash_id));
+		imxrt_spi_read(target, SPI_FLASH_CMD_READ_JEDEC_ID, 0, &flash_id, sizeof(flash_id), 0);
 
 		target->enter_flash_mode = imxrt_enter_flash_mode;
 		target->exit_flash_mode = imxrt_exit_flash_mode;
@@ -563,8 +565,9 @@ static void imxrt_spi_wait_complete(target_s *const target)
  * This doesn't currently matter but may need fixing in the future
  */
 static void imxrt_spi_read(target_s *const target, const uint16_t command, const target_addr_t address,
-	void *const buffer, const size_t length)
+	void *const buffer, const size_t length, const target_addr32_t bank_start)
 {
+	(void)bank_start;
 	const imxrt_priv_s *const priv = (imxrt_priv_s *)target->target_storage;
 	/* Configure the programmable sequence LUT and execute the read */
 	const uint8_t slot = imxrt_spi_build_insn_sequence(target, command, length);
@@ -578,8 +581,9 @@ static void imxrt_spi_read(target_s *const target, const uint16_t command, const
 }
 
 static void imxrt_spi_write(target_s *const target, const uint16_t command, const target_addr_t address,
-	const void *const buffer, const size_t length)
+	const void *const buffer, const size_t length, const target_addr32_t bank_start)
 {
+	(void)bank_start;
 	const imxrt_priv_s *const priv = (imxrt_priv_s *)target->target_storage;
 	/* Configure the programmable sequence LUT */
 	const uint8_t slot = imxrt_spi_build_insn_sequence(target, command, length);
@@ -600,8 +604,10 @@ static void imxrt_spi_write(target_s *const target, const uint16_t command, cons
 	imxrt_spi_wait_complete(target);
 }
 
-static void imxrt_spi_run_command(target_s *const target, const uint16_t command, const target_addr_t address)
+static void imxrt_spi_run_command(
+	target_s *const target, const uint16_t command, const target_addr_t address, const target_addr32_t bank_start)
 {
+	(void)bank_start;
 	/* Configure the programmable sequence LUT */
 	const uint8_t slot = imxrt_spi_build_insn_sequence(target, command, 0U);
 	imxrt_spi_exec_sequence(target, slot, address, 0U);

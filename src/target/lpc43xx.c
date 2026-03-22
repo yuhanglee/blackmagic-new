@@ -295,10 +295,12 @@ static void lpc43x0_detach(target_s *target);
 static bool lpc43x0_enter_flash_mode(target_s *target);
 static bool lpc43x0_exit_flash_mode(target_s *target);
 static void lpc43x0_spi_abort(target_s *target);
-static void lpc43x0_spi_read(target_s *target, uint16_t command, target_addr_t address, void *buffer, size_t length);
-static void lpc43x0_spi_write(
-	target_s *target, uint16_t command, target_addr_t address, const void *buffer, size_t length);
-static void lpc43x0_spi_run_command(target_s *target, uint16_t command, target_addr_t address);
+static void lpc43x0_spi_read(
+	target_s *target, uint16_t command, target_addr_t address, void *buffer, size_t length, target_addr32_t bank_start);
+static void lpc43x0_spi_write(target_s *target, uint16_t command, target_addr_t address, const void *buffer,
+	size_t length, target_addr32_t bank_start);
+static void lpc43x0_spi_run_command(
+	target_s *target, uint16_t command, target_addr_t address, target_addr32_t bank_start);
 
 static bool lpc43xx_iap_init(target_s *target);
 static lpc43xx_partid_s lpc43xx_iap_read_partid(target_s *target);
@@ -677,7 +679,7 @@ static bool lpc43x0_attach(target_s *const target)
 
 	lpc43x0_enter_flash_mode(target);
 	spi_flash_id_s flash_id;
-	lpc43x0_spi_read(target, SPI_FLASH_CMD_READ_JEDEC_ID, 0, &flash_id, sizeof(flash_id));
+	lpc43x0_spi_read(target, SPI_FLASH_CMD_READ_JEDEC_ID, 0, &flash_id, sizeof(flash_id), 0);
 
 	/* If we read out valid Flash information, set up a region for it */
 	if (flash_id.manufacturer != 0xffU && flash_id.type != 0xffU && flash_id.capacity != 0xffU) {
@@ -827,7 +829,7 @@ static void lpc43x0_spi_abort(target_s *const target)
 			target_mem32_read32(target, LPC43x0_SSP0_DR);
 		target_mem32_write32(target, LPC43xx_GPIO_PORT0_CLR, 1U << 6U);
 	}
-	lpc43x0_spi_run_command(target, SPI_FLASH_CMD_WAKE_UP, 0U);
+	lpc43x0_spi_run_command(target, SPI_FLASH_CMD_WAKE_UP, 0U, 0U);
 }
 
 static inline void lpc43x0_spi_wait_complete(target_s *const target)
@@ -883,8 +885,9 @@ static void lpc43x0_spi_setup_xfer(
 }
 
 static void lpc43x0_spi_read(target_s *const target, const uint16_t command, const target_addr_t address,
-	void *const buffer, const size_t length)
+	void *const buffer, const size_t length, const target_addr32_t bank_start)
 {
+	(void)bank_start;
 	const lpc43x0_priv_s *const priv = (lpc43x0_priv_s *)target->target_storage;
 	if (priv->interface == FLASH_SPIFI) {
 		lpc43x0_spi_setup_xfer(target, command, address, length);
@@ -907,8 +910,9 @@ static void lpc43x0_spi_read(target_s *const target, const uint16_t command, con
 }
 
 static void lpc43x0_spi_write(target_s *const target, const uint16_t command, const target_addr_t address,
-	const void *const buffer, const size_t length)
+	const void *const buffer, const size_t length, const target_addr32_t bank_start)
 {
+	(void)bank_start;
 	const lpc43x0_priv_s *const priv = (lpc43x0_priv_s *)target->target_storage;
 	if (priv->interface == FLASH_SPIFI) {
 		lpc43x0_spi_setup_xfer(target, command, address, length);
@@ -929,14 +933,16 @@ static void lpc43x0_spi_write(target_s *const target, const uint16_t command, co
 	}
 }
 
-static void lpc43x0_spi_run_command(target_s *const target, const uint16_t command, const target_addr_t address)
+static void lpc43x0_spi_run_command(
+	target_s *const target, const uint16_t command, const target_addr_t address, const target_addr32_t bank_start)
 {
+	(void)bank_start;
 	const lpc43x0_priv_s *const priv = (lpc43x0_priv_s *)target->target_storage;
 	if (priv->interface == FLASH_SPIFI) {
 		lpc43x0_spi_setup_xfer(target, command, address, 0U);
 		lpc43x0_spi_wait_complete(target);
 	} else if (priv->interface == FLASH_SPI)
-		lpc43x0_spi_write(target, command, address, NULL, 0U);
+		lpc43x0_spi_write(target, command, address, NULL, 0U, 0U);
 }
 
 /* LPC43xx IAP On-board Flash part routines */

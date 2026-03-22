@@ -75,8 +75,10 @@ static void onboard_spi_setup_xfer(const uint16_t command, const target_addr32_t
 }
 
 void onboard_spi_read(target_s *const target, const uint16_t command, const target_addr32_t address, void *const buffer,
-	const size_t length)
+	const size_t length, const target_addr32_t bank_start)
 {
+	(void)bank_start;
+
 	onboard_flash_s *const priv = target->priv;
 	/* Setup the transaction */
 	onboard_spi_setup_xfer(command, address);
@@ -91,9 +93,10 @@ void onboard_spi_read(target_s *const target, const uint16_t command, const targ
 }
 
 void onboard_spi_write(target_s *const target, const uint16_t command, const target_addr32_t address,
-	const void *const buffer, const size_t length)
+	const void *const buffer, const size_t length, const target_addr32_t bank_start)
 {
 	(void)target;
+	(void)bank_start;
 	/* Setup the transaction */
 	onboard_spi_setup_xfer(command, address);
 	/* Now write out back the data requested */
@@ -105,9 +108,11 @@ void onboard_spi_write(target_s *const target, const uint16_t command, const tar
 	platform_spi_chip_select(SPI_DEVICE_INT_FLASH);
 }
 
-void onboard_spi_run_command(target_s *const target, const uint16_t command, const target_addr32_t address)
+void onboard_spi_run_command(
+	target_s *const target, const uint16_t command, const target_addr32_t address, const target_addr32_t bank_start)
 {
 	(void)target;
+	(void)bank_start;
 	/* Setup the transaction */
 	onboard_spi_setup_xfer(command, address);
 	/* Deselect the Flash */
@@ -119,7 +124,7 @@ static bool onboard_flash_add(target_s *const target)
 	/* Read out the chip's ID code */
 	DEBUG_INFO("Attempting on-board Flash ident\n");
 	spi_flash_id_s flash_id;
-	onboard_spi_read(target, SPI_FLASH_CMD_READ_JEDEC_ID, 0, &flash_id, sizeof(flash_id));
+	onboard_spi_read(target, SPI_FLASH_CMD_READ_JEDEC_ID, 0, &flash_id, sizeof(flash_id), 0);
 
 	/* If it doesn't match up to being the expected device (a Winbond Flash), bail */
 	if (flash_id.manufacturer != 0xefU) {
@@ -204,7 +209,7 @@ static void onboard_flash_read(target_s *const target, void *const dest, const t
 	else if (len >= flash->length - (src - flash->start))
 		priv->error_state = flash_bad_length;
 	else {
-		onboard_spi_read(target, SPI_FLASH_CMD_PAGE_READ, src - flash->start, dest, len);
+		onboard_spi_read(target, SPI_FLASH_CMD_PAGE_READ, src - flash->start, dest, len, 0);
 
 #if ENABLE_DEBUG
 		DEBUG_PROTO("%s: @ %08" PRIx32 " len %zu:", __func__, (uint32_t)src, len);

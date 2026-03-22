@@ -148,10 +148,12 @@ static const char *renesas_rz_part_name(uint32_t part_id);
 static uint32_t renesas_rz_ram_size(target_s *target);
 static bool renesas_rz_flash_prepare(target_s *target);
 static bool renesas_rz_flash_resume(target_s *target);
-static void renesas_rz_spi_read(target_s *target, uint16_t command, target_addr_t address, void *buffer, size_t length);
-static void renesas_rz_spi_write(
-	target_s *target, uint16_t command, target_addr_t address, const void *buffer, size_t length);
-static void renesas_rz_spi_run_command(target_s *target, uint16_t command, target_addr_t address);
+static void renesas_rz_spi_read(
+	target_s *target, uint16_t command, target_addr_t address, void *buffer, size_t length, target_addr32_t bank_start);
+static void renesas_rz_spi_write(target_s *target, uint16_t command, target_addr_t address, const void *buffer,
+	size_t length, target_addr32_t bank_start);
+static void renesas_rz_spi_run_command(
+	target_s *target, uint16_t command, target_addr_t address, target_addr32_t bank_start);
 
 static void renesas_rz_add_flash(target_s *const target)
 {
@@ -313,8 +315,9 @@ static void renesas_rz_spi_run_xfer(target_s *const target, const uint32_t ctrl)
 }
 
 static void renesas_rz_spi_read(target_s *const target, const uint16_t command, const target_addr_t address,
-	void *const buffer, const size_t length)
+	void *const buffer, const size_t length, const target_addr32_t bank_start)
 {
+	(void)bank_start;
 	/* Set up the transaction */
 	uint32_t ctrl = renesas_rz_spi_setup_xfer(target, command, address, length);
 	uint8_t *const data = (uint8_t *)buffer;
@@ -337,8 +340,9 @@ static void renesas_rz_spi_read(target_s *const target, const uint16_t command, 
 }
 
 static void renesas_rz_spi_write(target_s *const target, const uint16_t command, const target_addr_t address,
-	const void *const buffer, const size_t length)
+	const void *const buffer, const size_t length, const target_addr32_t bank_start)
 {
+	(void)bank_start;
 	/* Set up the transaction */
 	uint32_t ctrl = renesas_rz_spi_setup_xfer(target, command, address, length);
 	const uint8_t *const data = (const uint8_t *)buffer;
@@ -361,8 +365,10 @@ static void renesas_rz_spi_write(target_s *const target, const uint16_t command,
 	}
 }
 
-static void renesas_rz_spi_run_command(target_s *const target, const uint16_t command, const target_addr_t address)
+static void renesas_rz_spi_run_command(
+	target_s *const target, const uint16_t command, const target_addr_t address, const target_addr32_t bank_start)
 {
+	(void)bank_start;
 	/* Set up and run the requested command transaction */
 	const uint32_t ctrl = renesas_rz_spi_setup_xfer(target, command, address, 0U);
 	renesas_rz_spi_run_xfer(target, ctrl);

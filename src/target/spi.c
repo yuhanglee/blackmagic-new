@@ -102,7 +102,7 @@ static inline uint8_t bmp_spi_read_status(target_s *const target, const spi_flas
 {
 	uint8_t status = 0;
 	/* Read the main status register of the Flash */
-	flash->read(target, SPI_FLASH_CMD_READ_STATUS, 0U, &status, sizeof(status));
+	flash->read(target, SPI_FLASH_CMD_READ_STATUS, 0U, &status, sizeof(status), flash->flash.start);
 	return status;
 }
 
@@ -116,7 +116,7 @@ spi_flash_s *bmp_spi_add_flash(target_s *const target, const target_addr_t begin
 	}
 
 	spi_parameters_s spi_parameters;
-	if (!sfdp_read_parameters(target, &spi_parameters, spi_read)) {
+	if (!sfdp_read_parameters(target, &spi_parameters, spi_read, begin)) {
 		/* SFDP readout failed, so make some assumptions and hope for the best. */
 		spi_parameters.page_size = 256U;
 		spi_parameters.sector_size = 4096U;
@@ -153,12 +153,12 @@ bool bmp_spi_mass_erase(target_flash_s *const flash, platform_timeout_s *const p
 	const spi_flash_s *const spi_flash = (spi_flash_s *)flash;
 
 	/* Tell the Flash to enable writing */
-	spi_flash->run_command(target, SPI_FLASH_CMD_WRITE_ENABLE, 0U);
+	spi_flash->run_command(target, SPI_FLASH_CMD_WRITE_ENABLE, 0U, flash->start);
 	if (!(bmp_spi_read_status(target, spi_flash) & SPI_FLASH_STATUS_WRITE_ENABLED))
 		return false;
 
 	/* Execute a full chip erase and wait for the operation to complete */
-	spi_flash->run_command(target, SPI_FLASH_CMD_CHIP_ERASE, 0U);
+	spi_flash->run_command(target, SPI_FLASH_CMD_CHIP_ERASE, 0U, flash->start);
 	while (bmp_spi_read_status(target, spi_flash) & SPI_FLASH_STATUS_BUSY) {
 		if (print_progess)
 			target_print_progress(print_progess);
@@ -172,12 +172,12 @@ static bool bmp_spi_flash_erase(target_flash_s *const flash, const target_addr_t
 	(void)length;
 	target_s *const target = flash->t;
 	const spi_flash_s *const spi_flash = (spi_flash_s *)flash;
-	spi_flash->run_command(target, SPI_FLASH_CMD_WRITE_ENABLE, 0U);
+	spi_flash->run_command(target, SPI_FLASH_CMD_WRITE_ENABLE, 0U, flash->start);
 	if (!(bmp_spi_read_status(target, spi_flash) & SPI_FLASH_STATUS_WRITE_ENABLED))
 		return false;
 
-	spi_flash->run_command(
-		target, SPI_FLASH_CMD_SECTOR_ERASE | SPI_FLASH_OPCODE(spi_flash->sector_erase_opcode), addr - flash->start);
+	spi_flash->run_command(target, SPI_FLASH_CMD_SECTOR_ERASE | SPI_FLASH_OPCODE(spi_flash->sector_erase_opcode),
+		addr - flash->start, flash->start);
 	while (bmp_spi_read_status(target, spi_flash) & SPI_FLASH_STATUS_BUSY)
 		continue;
 	return true;
@@ -191,12 +191,12 @@ static bool bmp_spi_flash_write(
 	const target_addr_t begin = dest - flash->start;
 	const char *const buffer = (const char *)src;
 	for (size_t offset = 0; offset < length; offset += spi_flash->page_size) {
-		spi_flash->run_command(target, SPI_FLASH_CMD_WRITE_ENABLE, 0U);
+		spi_flash->run_command(target, SPI_FLASH_CMD_WRITE_ENABLE, 0U, flash->start);
 		if (!(bmp_spi_read_status(target, spi_flash) & SPI_FLASH_STATUS_WRITE_ENABLED))
 			return false;
 
 		const size_t amount = MIN(length - offset, spi_flash->page_size);
-		spi_flash->write(target, SPI_FLASH_CMD_PAGE_PROGRAM, begin + offset, buffer + offset, amount);
+		spi_flash->write(target, SPI_FLASH_CMD_PAGE_PROGRAM, begin + offset, buffer + offset, amount, flash->start);
 		while (bmp_spi_read_status(target, spi_flash) & SPI_FLASH_STATUS_BUSY)
 			continue;
 	}

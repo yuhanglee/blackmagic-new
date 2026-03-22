@@ -132,17 +132,19 @@ static bool rp2350_flash_resume(target_s *target);
 
 static bool rp2350_spi_prepare(target_s *target);
 static void rp2350_spi_resume(target_s *target);
-static void rp2350_spi_read(target_s *target, uint16_t command, target_addr32_t address, void *buffer, size_t length);
-static void rp2350_spi_write(
-	target_s *target, uint16_t command, target_addr32_t address, const void *buffer, size_t length);
-static void rp2350_spi_run_command(target_s *target, uint16_t command, target_addr32_t address);
+static void rp2350_spi_read(target_s *target, uint16_t command, target_addr32_t address, void *buffer, size_t length,
+	target_addr32_t bank_start);
+static void rp2350_spi_write(target_s *target, uint16_t command, target_addr32_t address, const void *buffer,
+	size_t length, target_addr32_t bank_start);
+static void rp2350_spi_run_command(
+	target_s *target, uint16_t command, target_addr32_t address, target_addr32_t bank_start);
 
 static void rp2350_add_flash(target_s *const target)
 {
 	const bool mode_switched = rp2350_spi_prepare(target);
 	/* Try to detect the flash that should be attached */
 	spi_flash_id_s flash_id;
-	rp2350_spi_read(target, SPI_FLASH_CMD_READ_JEDEC_ID, 0, &flash_id, sizeof(flash_id));
+	rp2350_spi_read(target, SPI_FLASH_CMD_READ_JEDEC_ID, 0, &flash_id, sizeof(flash_id), 0);
 	/* If we read out valid Flash information, set up a region for it */
 	if (flash_id.manufacturer != 0xffU && flash_id.type != 0xffU && flash_id.capacity != 0xffU) {
 		const uint32_t capacity = 1U << flash_id.capacity;
@@ -412,8 +414,9 @@ static void rp2350_spi_setup_xfer(target_s *const target, const uint16_t command
 }
 
 static void rp2350_spi_read(target_s *const target, const uint16_t command, const target_addr32_t address,
-	void *const buffer, const size_t length)
+	void *const buffer, const size_t length, const target_addr32_t bank_start)
 {
+	(void)bank_start;
 	/* Set up the transaction */
 	rp2350_spi_setup_xfer(target, command, address);
 	/* Now read back the data that elicited */
@@ -430,8 +433,9 @@ static void rp2350_spi_read(target_s *const target, const uint16_t command, cons
 }
 
 static void rp2350_spi_write(target_s *const target, const uint16_t command, const target_addr32_t address,
-	const void *const buffer, const size_t length)
+	const void *const buffer, const size_t length, target_addr32_t bank_start)
 {
+	(void)bank_start;
 	/* Set up the transaction */
 	rp2350_spi_setup_xfer(target, command, address);
 	/* Write out the data associated with this transaction */
@@ -453,8 +457,10 @@ static void rp2350_spi_write(target_s *const target, const uint16_t command, con
 		target, RP2350_QMI_DIRECT_CSR | RP2350_REG_ACCESS_WRITE_ATOMIC_BITCLR, RP2350_QMI_DIRECT_CSR_ASSERT_CS0N);
 }
 
-static void rp2350_spi_run_command(target_s *const target, const uint16_t command, const target_addr32_t address)
+static void rp2350_spi_run_command(
+	target_s *const target, const uint16_t command, const target_addr32_t address, const target_addr32_t bank_start)
 {
+	(void)bank_start;
 	/* Set up the transaction */
 	rp2350_spi_setup_xfer(target, command, address);
 	/* Wait for the transaction cycles to complete */

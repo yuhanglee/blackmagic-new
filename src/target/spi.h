@@ -72,10 +72,12 @@
 #define SPI_FLASH_STATUS_BUSY          0x01U
 #define SPI_FLASH_STATUS_WRITE_ENABLED 0x02U
 
-typedef void (*spi_read_func)(target_s *target, uint16_t command, target_addr32_t address, void *buffer, size_t length);
-typedef void (*spi_write_func)(
-	target_s *target, uint16_t command, target_addr32_t address, const void *buffer, size_t length);
-typedef void (*spi_run_command_func)(target_s *target, uint16_t command, target_addr32_t address);
+typedef void (*spi_read_func)(target_s *target, uint16_t command, target_addr32_t address, void *buffer, size_t length,
+	target_addr32_t bank_start);
+typedef void (*spi_write_func)(target_s *target, uint16_t command, target_addr32_t address, const void *buffer,
+	size_t length, target_addr32_t bank_start);
+typedef void (*spi_run_command_func)(
+	target_s *target, uint16_t command, target_addr32_t address, target_addr32_t bank_start);
 
 typedef struct spi_flash {
 	target_flash_s flash;

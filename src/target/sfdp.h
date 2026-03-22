@@ -53,8 +53,10 @@ typedef struct spi_parameters {
 	uint8_t sector_erase_opcode;
 } spi_parameters_s;
 
-typedef void (*spi_read_func)(target_s *target, uint16_t command, target_addr_t address, void *buffer, size_t length);
+typedef void (*spi_read_func)(
+	target_s *target, uint16_t command, target_addr_t address, void *buffer, size_t length, target_addr32_t bank_start);
 
-bool sfdp_read_parameters(target_s *target, spi_parameters_s *params, spi_read_func spi_read);
+bool sfdp_read_parameters(
+	target_s *target, spi_parameters_s *params, spi_read_func spi_read, target_addr32_t bank_start);
 
 #endif /* TARGET_SFDP_H */

@@ -189,8 +189,9 @@ static void rp_spi_restore(target_s *target);
 static bool rp_flash_prepare(target_s *target);
 static bool rp_flash_resume(target_s *target);
 static bool rp_flash_write(target_flash_s *flash, target_addr_t dest, const void *src, size_t length);
-static void rp_spi_read(target_s *target, uint16_t command, target_addr32_t address, void *buffer, size_t length);
-static void rp_spi_run_command(target_s *target, uint16_t command, target_addr32_t address);
+static void rp_spi_read(target_s *target, uint16_t command, target_addr32_t address, void *buffer, size_t length,
+	target_addr32_t bank_start);
+static void rp_spi_run_command(target_s *target, uint16_t command, target_addr32_t address, target_addr32_t bank_start);
 static uint32_t rp_get_flash_length(target_s *target);
 
 static bool rp_flash_in_por_state(target_s *target);
@@ -392,8 +393,9 @@ static void rp_spi_setup_xfer(target_s *const target, const uint16_t command, co
 }
 
 static void rp_spi_read(target_s *const target, const uint16_t command, const target_addr32_t address,
-	void *const buffer, const size_t length)
+	void *const buffer, const size_t length, const target_addr32_t bank_start)
 {
+	(void)bank_start;
 	/* Setup the transaction */
 	rp_spi_setup_xfer(target, command, address);
 	/* Now read back the data that elicited */
@@ -405,8 +407,10 @@ static void rp_spi_read(target_s *const target, const uint16_t command, const ta
 	rp_spi_chip_select(target, RP_GPIO_QSPI_CS_DRIVE_HIGH);
 }
 
-static void rp_spi_run_command(target_s *const target, const uint16_t command, const target_addr32_t address)
+static void rp_spi_run_command(
+	target_s *const target, const uint16_t command, const target_addr32_t address, const target_addr32_t bank_start)
 {
+	(void)bank_start;
 	/* Setup the transaction */
 	rp_spi_setup_xfer(target, command, address);
 	/* Deselect the Flash to execute the transaction */
@@ -631,7 +635,7 @@ static uint32_t rp_get_flash_length(target_s *const target)
 {
 	// Read the JEDEC ID and try to decode it
 	spi_flash_id_s flash_id;
-	rp_spi_read(target, SPI_FLASH_CMD_READ_JEDEC_ID, 0, &flash_id, sizeof(flash_id));
+	rp_spi_read(target, SPI_FLASH_CMD_READ_JEDEC_ID, 0, &flash_id, sizeof(flash_id), 0);
 
 	DEBUG_INFO("Flash device ID: %02x %02x %02x\n", flash_id.manufacturer, flash_id.type, flash_id.capacity);
 	if (flash_id.capacity >= 8U && flash_id.capacity <= 34U)
