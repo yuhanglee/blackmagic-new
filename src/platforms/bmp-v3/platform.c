@@ -389,7 +389,7 @@ bool platform_spi_init(const spi_bus_e bus)
 		return false;
 
 	const uintptr_t controller = EXT_SPI;
-	spi_init_master(controller, SPI_CFG1_MBR_DIV16, SPI_CFG2_CPOL_CLK_TO_0_WHEN_IDLE, SPI_CFG2_CPHA_CLK_TRANSITION_1,
+	spi_init_master(controller, SPI_CFG1_MBR_DIV128, SPI_CFG2_CPOL_CLK_TO_0_WHEN_IDLE, SPI_CFG2_CPHA_CLK_TRANSITION_1,
 		SPI_CFG1_DSIZE_8BIT, SPI_CFG2_MSBFIRST, SPI_CFG2_SP_MOTOROLA);
 	spi_enable(controller);
 	return true;
