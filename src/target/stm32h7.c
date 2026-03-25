@@ -47,6 +47,8 @@
 #include "cortexm.h"
 #include "stm32_common.h"
 #include "buffer_utils.h"
+#include "spi.h"
+#include "sfdp.h"
 
 #define STM32H7_FLASH_ACR        0x00U
 #define STM32H7_FLASH_KEYR       0x04U
@@ -120,6 +122,91 @@
 #define STM32H7Bx_FLASH_SIZE 0x08fff80cU
 #define STM32H7_CHIP_IDENT   0x1ff1e8c0U
 
+/* RCC addresses/registers required for SPI flash */
+#define STM32H7_RCC_BASE    0x58024400U
+#define STM32H7_RCC_AHB3ENR 0xd4U
+#define STM32H7_RCC_AHB4ENR 0xe0U
+
+#define STM32H7_RCC_AHB3ENR_OCTOSPIMEN (1U << 21U)
+#define STM32H7_RCC_AHB3ENR_OCTOSPI2EN (1U << 19U)
+#define STM32H7_RCC_AHB3ENR_OCTOSPI1EN (1U << 14U)
+
+/* GPIO addresses/registers required for SPI flash */
+#define STM32H7_GPIO_BASE 0x58020000U
+#define STM32H7_GPIO_SIZE 0x400U
+
+#define STM32H7_GPIO_MODER            0x0U
+#define STM32H7_GPIO_AFRL             0x20U
+#define STM32H7_GPIO_AFRH             0x24U
+#define STM32H7_GPIO_MODER_AF         0x2U
+#define STM32H7_GPIO_AFRX_FIELD_SIZE  4U
+#define STM32H7_GPIO_AFRX_FIELD_MASK  ((1U << STM32H7_GPIO_AFRX_FIELD_SIZE) - 1U)
+#define STM32H7_GPIO_MODER_FIELD_SIZE 2U
+#define STM32H7_GPIO_MODER_FIELD_MASK ((1U << STM32H7_GPIO_MODER_FIELD_SIZE) - 1U)
+
+/* OctoSPI base address(es) and register map */
+#define STM32H7_OCTOSPI1_BANK     0x90000000U /* Same for QuadSPI */
+#define STM32H7_OCTOSPI1_BASE     0x52005000U /* Same for QuadSPI */
+#define STM32H7_OCTOSPI2_BANK     0x70000000U
+#define STM32H7_OCTOSPI2_BASE     0x5200A000U
+#define STM32H7_OCTOSPIM_BASE     0x5200b400U
+#define STM32H7_OCTOSPI_BANK_SIZE 0x10000000U
+
+#define STM32H7_OCTOSPI_CR   0x000U
+#define STM32H7_OCTOSPI_DCR1 0x008U
+#define STM32H7_OCTOSPI_DCR2 0x00CU
+#define STM32H7_OCTOSPI_SR   0x020U
+#define STM32H7_OCTOSPI_DLR  0x040U
+#define STM32H7_OCTOSPI_AR   0x048U
+#define STM32H7_OCTOSPI_DR   0x050U
+#define STM32H7_OCTOSPI_CCR  0x100U
+#define STM32H7_OCTOSPI_IR   0x110U
+#define STM32H7_OCTOSPI_ABR  0x120U
+
+#define STM32H7_OCTOSPI_CR_FMODE_MASK           (3U << 28U)
+#define STM32H7_OCTOSPI_CR_FMODE_INDIRECT_WRITE (0U << 28U)
+#define STM32H7_OCTOSPI_CR_FMODE_INDIRECT_READ  (1U << 28U)
+#define STM32H7_OCTOSPI_CR_ABORT                (1U << 1U)
+#define STM32H7_OCTOSPI_CR_EN                   (1U << 0U)
+#define STM32H7_OCTOSPI_DCR1_DEVSIZE_SHIFT      16U
+#define STM32H7_OCTOSPI_DCR2_PRESCALER_SHIFT    0U
+#define STM32H7_OCTOSPI_SR_TCF                  (1U << 1U)
+#define STM32H7_OCTOSPI_CCR_DMODE_NONE          (0U << 24U)
+#define STM32H7_OCTOSPI_CCR_DMODE_SINGLE        (1U << 24U)
+#define STM32H7_OCTOSPI_CCR_ABSIZE_SHIFT        20U
+#define STM32H7_OCTOSPI_CCR_ABMODE_NONE         (0U << 16U)
+#define STM32H7_OCTOSPI_CCR_ABMODE_SINGLE       (1U << 16U)
+#define STM32H7_OCTOSPI_CCR_ADMODE_NONE         (0U << 8U)
+#define STM32H7_OCTOSPI_CCR_ADMODE_SINGLE       (1U << 8U)
+#define STM32H7_STUB_BUFFER_BASE                0x20010000U /* Buffer for flash stub */
+#define STM32H7_ITCM_BASE                       0x00000000U /* Code for flash stub */
+
+#define STM32H7_SPI_PIN_COUNT     4
+#define STM32H7_SPI_PIN_TYPE_CLK  0
+#define STM32H7_SPI_PIN_TYPE_NCS  1
+#define STM32H7_SPI_PIN_TYPE_PICO 2
+#define STM32H7_SPI_PIN_TYPE_POCI 3
+
+#define STM32H7_SPI_PIN_TYPE_SHIFT      14U
+#define STM32H7_SPI_PIN_TYPE_MASK       (0x3U << STM32H7_SPI_PIN_TYPE_SHIFT)
+#define STM32H7_SPI_PIN_GPIO_PORT_SHIFT 10U
+#define STM32H7_SPI_PIN_GPIO_PORT_MASK  (0xfU << STM32H7_SPI_PIN_GPIO_PORT_SHIFT)
+#define STM32H7_SPI_PIN_GPIO_PIN_SHIFT  6U
+#define STM32H7_SPI_PIN_GPIO_PIN_MASK   (0xfU << STM32H7_SPI_PIN_GPIO_PIN_SHIFT)
+#define STM32H7_SPI_PIN_MATCH_MASK \
+	(STM32H7_SPI_PIN_TYPE_MASK | STM32H7_SPI_PIN_GPIO_PORT_MASK | STM32H7_SPI_PIN_GPIO_PIN_MASK)
+#define STM32H7_SPI_PIN_IOM_PORT_SHIFT   5U
+#define STM32H7_SPI_PIN_IOM_PORT_MASK    (0x1U << STM32H7_SPI_PIN_IOM_PORT_SHIFT)
+#define STM32H7_SPI_PIN_IOM_NIBBLE_SHIFT 4U
+#define STM32H7_SPI_PIN_IOM_NIBBLE_MASK  (0x1U << STM32H7_SPI_PIN_IOM_NIBBLE_SHIFT)
+#define STM32H7_SPI_PIN_IOM_MASK         (STM32H7_SPI_PIN_IOM_PORT_MASK | STM32H7_SPI_PIN_IOM_NIBBLE_MASK)
+#define STM32H7_SPI_PIN_GPIO_AF_SHIFT    0U
+#define STM32H7_SPI_PIN_GPIO_AF_MASK     (0xfU << STM32H7_SPI_PIN_GPIO_AF_SHIFT)
+#define STM32H7_SPI_PIN(pin_type, gpio_port, gpio_pin, gpio_af, iom_port, iom_nibble)                    \
+	(((pin_type << STM32H7_SPI_PIN_TYPE_SHIFT) | (gpio_port - 'A') << STM32H7_SPI_PIN_GPIO_PORT_SHIFT) | \
+		(gpio_pin << STM32H7_SPI_PIN_GPIO_PIN_SHIFT) | (iom_port << STM32H7_SPI_PIN_IOM_PORT_SHIFT) |    \
+		(iom_nibble << STM32H7_SPI_PIN_IOM_NIBBLE_SHIFT) | (gpio_af << STM32H7_SPI_PIN_GPIO_AF_SHIFT))
+
 /* WWDG base address and register map */
 #define STM32H7_WWDG_BASE     0x50003000U
 #define STM32H7_WWDG_CR       (STM32H7_WWDG_BASE + 0x00)
@@ -187,7 +274,82 @@ typedef struct stm32h7_flash {
 
 typedef struct stm32h7_priv {
 	char name[STM32H7_NAME_MAX_LENGTH];
+	uint16_t spi_pins[2][STM32H7_SPI_PIN_COUNT];
 } stm32h7_priv_s;
+
+static const uint16_t stm32h7bx_ospi_pins[] = {
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_CLK, 'A', 3, 3, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_CLK, 'B', 2, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_CLK, 'F', 10, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_CLK, 'F', 4, 9, 1, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_NCS, 'B', 6, 10, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_NCS, 'B', 10, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_NCS, 'C', 11, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_NCS, 'E', 11, 11, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_NCS, 'G', 6, 10, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_NCS, 'G', 12, 3, 1, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'B', 1, 11, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'C', 1, 10, 0, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'C', 3, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'C', 9, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'D', 4, 10, 0, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'D', 11, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'E', 7, 10, 0, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'F', 0, 9, 1, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'F', 8, 10, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'G', 0, 9, 1, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'H', 2, 9, 0, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'I', 9, 3, 1, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'B', 0, 11, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'C', 2, 11, 0, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'C', 10, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'D', 5, 10, 0, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'D', 12, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'E', 8, 10, 0, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'F', 1, 9, 1, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'F', 9, 10, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'G', 1, 9, 1, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'H', 3, 9, 0, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'I', 10, 3, 1, 0),
+	0,
+};
+
+static const uint16_t stm32h72x_ospi_pins[] = {
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_CLK, 'A', 3, 12, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_CLK, 'B', 2, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_CLK, 'F', 4, 9, 1, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_CLK, 'F', 10, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_NCS, 'B', 6, 10, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_NCS, 'B', 10, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_NCS, 'C', 11, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_NCS, 'E', 11, 11, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_NCS, 'G', 6, 10, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_NCS, 'G', 12, 3, 1, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'A', 2, 6, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'B', 1, 4, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'B', 12, 12, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'C', 1, 10, 0, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'C', 3, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'C', 9, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'D', 4, 10, 0, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'D', 11, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'E', 7, 10, 0, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'F', 0, 9, 1, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'F', 8, 10, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'G', 0, 9, 1, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_PICO, 'H', 2, 9, 0, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'B', 0, 4, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'C', 2, 4, 0, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'C', 10, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'D', 5, 10, 0, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'D', 12, 9, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'E', 8, 10, 0, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'F', 0, 9, 1, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'F', 9, 10, 0, 0),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'G', 1, 9, 1, 1),
+	STM32H7_SPI_PIN(STM32H7_SPI_PIN_TYPE_POCI, 'H', 3, 9, 0, 1),
+	0,
+};
 
 static const struct {
 	uint16_t rev_id;
@@ -206,14 +368,21 @@ static bool stm32h7_uid(target_s *target, int argc, const char **argv);
 static bool stm32h7_crc(target_s *target, int argc, const char **argv);
 static bool stm32h7_cmd_psize(target_s *target, int argc, const char **argv);
 static bool stm32h7_cmd_rev(target_s *target, int argc, const char **argv);
+static bool stm32h7_cmd_setup_spi(target_s *target, int argc, const char **argv);
 
 const command_s stm32h7_cmd_list[] = {
 	/*{"option", stm32h7_cmd_option, "Manipulate option bytes"},*/
+	{"setup_spi", stm32h7_cmd_setup_spi,
+		"Register SPI flash peripheral: (bank 1|2) (clk pin) (ncs pin) (pico pin) (poci pin)"},
 	{"psize", stm32h7_cmd_psize, "Configure flash write parallelism: (x8|x16|x32|x64(default))"},
 	{"uid", stm32h7_uid, "Print unique device ID"},
 	{"crc", stm32h7_crc, "Print CRC of both banks"},
 	{"revision", stm32h7_cmd_rev, "Returns the Device ID and Revision"},
 	{NULL, NULL, NULL},
+};
+
+static const uint16_t stm32h7_flash_write_stub[] = {
+#include "flashstub/stm32h7.stub"
 };
 
 static bool stm32h7_attach(target_s *target);
@@ -223,6 +392,19 @@ static bool stm32h7_flash_write(target_flash_s *target_flash, target_addr_t dest
 static bool stm32h7_flash_prepare(target_flash_s *target_flash);
 static bool stm32h7_flash_done(target_flash_s *target_flash);
 static bool stm32h7_mass_erase(target_s *target, platform_timeout_s *print_progess);
+
+static void stm32h7_qspi_read(target_s *target, uint16_t command, target_addr32_t address, void *buffer, size_t length,
+	target_addr32_t bank_start);
+static void stm32h7_qspi_write(target_s *flash, uint16_t command, target_addr_t address, const void *buffer,
+	size_t length, target_addr32_t bank_start);
+static void stm32h7_qspi_run_command(
+	target_s *target, uint16_t command, target_addr32_t address, target_addr32_t bank_start);
+static void stm32h7_ospi_read(target_s *target, uint16_t command, target_addr32_t address, void *buffer, size_t length,
+	target_addr32_t bank_start);
+static void stm32h7_ospi_write(target_s *flash, uint16_t command, target_addr_t address, const void *buffer,
+	size_t length, target_addr32_t bank_start);
+static void stm32h7_ospi_run_command(
+	target_s *target, uint16_t command, target_addr32_t address, target_addr32_t bank_start);
 
 static uint32_t stm32h7_flash_bank_base(const uint32_t addr)
 {
@@ -757,6 +939,353 @@ static bool stm32h7_cmd_rev(target_s *const target, const int argc, const char *
 			rev = stm32h7xx_revisions[i].revision;
 	}
 	tc_printf(target, "Revision %c\n", rev);
+
+	return true;
+}
+
+static bool stm32h7_parse_number(const char *in, size_t *const out)
+{
+	*out = 0;
+	while (*in) {
+		if (*in < '0' || *in > '9') {
+			DEBUG_ERROR("Unexpected character in number: %c\n", *in);
+			return false;
+		}
+		*out *= 10;
+		*out += *in - '0';
+		++in;
+	}
+	return true;
+}
+
+static uint16_t stm32h7_spi_parse_pin(const char *in)
+{
+	if (*in == 'P')
+		++in;
+
+	if (*in < 'A' || *in > 'P') {
+		DEBUG_ERROR("Invalid port: %c", *in);
+		return 1;
+	}
+	const uint16_t port = *in - 'A';
+	++in;
+
+	size_t pin;
+	if (!stm32h7_parse_number(in, &pin) || pin > 15) {
+		DEBUG_ERROR("Invalid pin number\n");
+		return 1;
+	}
+
+	return (port << STM32H7_SPI_PIN_GPIO_PORT_SHIFT) | (pin << STM32H7_SPI_PIN_GPIO_PIN_SHIFT);
+}
+
+static void stm32h7_spi_prepare_pins(target_s *const target, const uint16_t *const pins)
+{
+	for (size_t i = 0; i < STM32H7_SPI_PIN_COUNT; ++i) {
+		const uint16_t port = (pins[i] & STM32H7_SPI_PIN_GPIO_PORT_MASK) >> STM32H7_SPI_PIN_GPIO_PORT_SHIFT;
+		const uint16_t pin = (pins[i] & STM32H7_SPI_PIN_GPIO_PIN_MASK) >> STM32H7_SPI_PIN_GPIO_PIN_SHIFT;
+		const uint16_t af = (pins[i] & STM32H7_SPI_PIN_GPIO_AF_MASK) >> STM32H7_SPI_PIN_GPIO_AF_SHIFT;
+
+		target_addr32_t afr_reg = STM32H7_GPIO_AFRL;
+		uint32_t afr_shift = pin;
+		if (pin >= 8) {
+			afr_reg = STM32H7_GPIO_AFRH;
+			afr_shift -= 8;
+		}
+		afr_shift *= STM32H7_GPIO_AFRX_FIELD_SIZE;
+
+		uint32_t ahb4enr = target_mem32_read32(target, STM32H7_RCC_BASE + STM32H7_RCC_AHB4ENR);
+		target_mem32_write32(target, STM32H7_RCC_BASE + STM32H7_RCC_AHB4ENR, ahb4enr | (1U << port));
+
+		const uint32_t gpio_base = STM32H7_GPIO_BASE + port * STM32H7_GPIO_SIZE;
+
+		uint32_t afr = target_mem32_read32(target, gpio_base + afr_reg);
+		afr &= ~(STM32H7_GPIO_AFRX_FIELD_MASK << afr_shift);
+		afr |= af << afr_shift;
+		target_mem32_write32(target, gpio_base + afr_reg, afr);
+
+		uint32_t moder = target_mem32_read32(target, gpio_base + STM32H7_GPIO_MODER);
+		moder &= ~(STM32H7_GPIO_MODER_FIELD_MASK << (STM32H7_GPIO_MODER_FIELD_SIZE * pin));
+		moder |= STM32H7_GPIO_MODER_AF << (STM32H7_GPIO_MODER_FIELD_SIZE * pin);
+		target_mem32_write32(target, gpio_base + STM32H7_GPIO_MODER, moder);
+	}
+}
+
+static void stm32h7_ospi_prepare(target_s *const target, const uint8_t bank)
+{
+	const uint16_t *const pins = ((stm32h7_priv_s *)target->target_storage)->spi_pins[bank];
+
+	stm32h7_spi_prepare_pins(target, pins);
+
+	uint32_t bank_start;
+	uint32_t ahb3enr = target_mem32_read32(target, STM32H7_RCC_BASE + STM32H7_RCC_AHB3ENR);
+	ahb3enr |= STM32H7_RCC_AHB3ENR_OCTOSPIMEN;
+	switch (bank) {
+	case 0:
+		ahb3enr |= STM32H7_RCC_AHB3ENR_OCTOSPI1EN;
+		bank_start = STM32H7_OCTOSPI1_BASE;
+		break;
+	case 1:
+		ahb3enr |= STM32H7_RCC_AHB3ENR_OCTOSPI2EN;
+		bank_start = STM32H7_OCTOSPI2_BASE;
+		break;
+	default:
+		DEBUG_ERROR("Invalid OctoSPI bank %d\n", bank);
+		return;
+	}
+	target_mem32_write32(target, STM32H7_RCC_BASE + STM32H7_RCC_AHB3ENR, ahb3enr);
+
+	// OCTOSPIM
+	// Just override both PnCRs..
+	const uint16_t pico_port =
+		(pins[STM32H7_SPI_PIN_TYPE_PICO] & STM32H7_SPI_PIN_IOM_PORT_MASK) >> STM32H7_SPI_PIN_IOM_PORT_SHIFT;
+	for (size_t n = 0; n < 2; ++n) {
+		uint32_t address = STM32H7_OCTOSPIM_BASE + 4U * (n + 1U);
+		uint32_t pncr = 0;
+
+		// CLK/NCS
+		for (size_t i = 0; i < STM32H7_SPI_PIN_COUNT - 2; ++i) {
+			const uint16_t port = (pins[i] & STM32H7_SPI_PIN_IOM_PORT_MASK) >> STM32H7_SPI_PIN_IOM_PORT_SHIFT;
+			if (n != port)
+				continue;
+			pncr |= ((bank << 1U) | 1U) << (8U * i);
+		}
+
+		// PICO (no additional configuration needed for POCI, it uses the same IOM port and nibble)
+		if (n == pico_port) {
+			const uint16_t nibble =
+				(pins[STM32H7_SPI_PIN_TYPE_PICO] & STM32H7_SPI_PIN_IOM_NIBBLE_MASK) >> STM32H7_SPI_PIN_IOM_NIBBLE_SHIFT;
+			uint32_t offset = 16U + 8U * nibble;
+			pncr |= ((bank << 2U) | 1U) << offset;
+		}
+
+		target_mem32_write32(target, address, pncr);
+	}
+
+	// OCTOSPI
+	// Make sure F_CLK is slow enough, assuming F_KERNEL is 64MHz (HSI)
+	target_mem32_write32(target, bank_start + STM32H7_OCTOSPI_DCR2, 1U << STM32H7_OCTOSPI_DCR2_PRESCALER_SHIFT);
+	target_mem32_write32(target, bank_start + STM32H7_OCTOSPI_DCR1, 0x1fU << STM32H7_OCTOSPI_DCR1_DEVSIZE_SHIFT);
+	target_mem32_write32(target, bank_start + STM32H7_OCTOSPI_CR, STM32H7_OCTOSPI_CR_EN);
+}
+
+static bool stm32h7_ospi_flash_prepare(target_flash_s *const flash)
+{
+	size_t bank = 0;
+	if (flash->start == STM32H7_OCTOSPI2_BANK)
+		bank = 1;
+
+	stm32h7_ospi_prepare(flash->t, bank);
+	return target_mem32_write(
+			   flash->t, STM32H7_ITCM_BASE, stm32h7_flash_write_stub, sizeof(stm32h7_flash_write_stub)) == 0;
+}
+
+static void stm32h7_qspi_setup_xfer(
+	target_s *const target, const uint16_t command, const target_addr32_t address, const size_t length)
+{
+	(void)target;
+	(void)command;
+	(void)address;
+	(void)length;
+}
+
+static void stm32h7_qspi_read(target_s *const target, const uint16_t command, const target_addr32_t address,
+	void *const buffer, const size_t length, const target_addr32_t bank_start)
+{
+	(void)bank_start;
+	stm32h7_qspi_setup_xfer(target, command, address, length);
+
+	uint8_t *const data = (uint8_t *)buffer;
+	for (size_t i = 0; i < length; ++i) {
+		// TODO
+		(void)data;
+	}
+}
+
+static void stm32h7_qspi_write(target_s *const target, const uint16_t command, const target_addr_t address,
+	const void *buffer, const size_t length, const target_addr32_t bank_start)
+{
+	(void)bank_start;
+	stm32h7_qspi_setup_xfer(target, command, address, length);
+
+	const uint8_t *const data = (const uint8_t *)buffer;
+	for (size_t i = 0; i < length; ++i) {
+		// TODO
+		(void)data;
+	}
+}
+
+static void stm32h7_qspi_run_command(
+	target_s *const target, const uint16_t command, const target_addr32_t address, const target_addr32_t bank_start)
+{
+	(void)bank_start;
+	stm32h7_qspi_setup_xfer(target, command, address, 0);
+}
+
+static void stm32h7_ospi_setup_xfer(target_s *const target, const uint16_t command, const target_addr32_t address,
+	const size_t length, const target_addr32_t peripheral_base)
+{
+	const uint32_t cr = target_mem32_read32(target, peripheral_base + STM32H7_OCTOSPI_CR);
+	if ((command & SPI_FLASH_DATA_MASK) == SPI_FLASH_DATA_IN && length > 0) {
+		target_mem32_write32(target, peripheral_base + STM32H7_OCTOSPI_CR,
+			(cr & ~STM32H7_OCTOSPI_CR_FMODE_MASK) | STM32H7_OCTOSPI_CR_FMODE_INDIRECT_READ);
+	} else {
+		target_mem32_write32(target, peripheral_base + STM32H7_OCTOSPI_CR,
+			(cr & ~STM32H7_OCTOSPI_CR_FMODE_MASK) | STM32H7_OCTOSPI_CR_FMODE_INDIRECT_WRITE);
+	}
+
+	uint32_t ccr = 0x00002001U; /* 1-bit instructions, 3-bit addresses */
+	if (length > 0)
+		ccr |= STM32H7_OCTOSPI_CCR_DMODE_SINGLE;
+
+	const uint32_t dummy_size = (command & SPI_FLASH_DUMMY_MASK) >> SPI_FLASH_DUMMY_SHIFT;
+	if (dummy_size > 4) {
+		return;
+	} else if (dummy_size > 0) {
+		// NOTE: Could set ABR here to force specific dummy bytes
+		ccr |= (dummy_size - 1) << STM32H7_OCTOSPI_CCR_ABSIZE_SHIFT | STM32H7_OCTOSPI_CCR_ABMODE_SINGLE;
+	}
+
+	const uint16_t address_mode = command & SPI_FLASH_OPCODE_MODE_MASK;
+	if (address_mode == SPI_FLASH_OPCODE_3B_ADDR)
+		ccr |= STM32H7_OCTOSPI_CCR_ADMODE_SINGLE;
+	target_mem32_write32(target, peripheral_base + STM32H7_OCTOSPI_CCR, ccr);
+
+	if (length > 0)
+		target_mem32_write32(target, peripheral_base + STM32H7_OCTOSPI_DLR, length - 1);
+
+	target_mem32_write32(target, peripheral_base + STM32H7_OCTOSPI_IR, command);
+
+	if (address_mode == SPI_FLASH_OPCODE_3B_ADDR) {
+		target_mem32_write32(target, peripheral_base + STM32H7_OCTOSPI_AR, address);
+	}
+}
+
+static target_addr32_t stm32h7_ospi_get_peripheral_base(const target_addr32_t bank_start)
+{
+	switch (bank_start) {
+	case STM32H7_OCTOSPI1_BANK:
+		return STM32H7_OCTOSPI1_BASE;
+	case STM32H7_OCTOSPI2_BANK:
+		return STM32H7_OCTOSPI2_BASE;
+	default:
+		return 0;
+	}
+}
+
+static void stm32h7_ospi_read(target_s *const target, const uint16_t command, const target_addr32_t address,
+	void *const buffer, const size_t length, const target_addr32_t bank_start)
+{
+	const target_addr32_t peripheral_base = stm32h7_ospi_get_peripheral_base(bank_start);
+	stm32h7_ospi_setup_xfer(target, command, address, length, peripheral_base);
+
+	uint8_t *const data = (uint8_t *)buffer;
+	for (size_t i = 0; i < length; ++i) {
+		data[i] = target_mem32_read8(target, peripheral_base + STM32H7_OCTOSPI_DR);
+	}
+}
+
+static void stm32h7_ospi_write(target_s *const target, const uint16_t command, const target_addr_t address,
+	const void *buffer, const size_t length, const target_addr32_t bank_start)
+{
+	const target_addr32_t peripheral_base = stm32h7_ospi_get_peripheral_base(bank_start);
+	stm32h7_ospi_setup_xfer(target, command, address, length, peripheral_base);
+
+	target_mem32_write(target, STM32H7_STUB_BUFFER_BASE, buffer, length);
+	cortexm_run_stub(target, STM32H7_ITCM_BASE, peripheral_base, STM32H7_STUB_BUFFER_BASE, length, 0);
+}
+
+static void stm32h7_ospi_run_command(
+	target_s *const target, const uint16_t command, const target_addr32_t address, const target_addr32_t bank_start)
+{
+	const target_addr32_t peripheral_base = stm32h7_ospi_get_peripheral_base(bank_start);
+
+	stm32h7_ospi_setup_xfer(target, command, address, 0, peripheral_base);
+}
+
+static bool stm32h7_cmd_setup_spi(target_s *const target, const int argc, const char **const argv)
+{
+	// setup_spi <bank> <CLK pin> <NCS pin> <PICO pin> <POCI pin>
+	if (argc != 6)
+		return false;
+
+	const uint16_t *pin_defs;
+	switch (target->part_id) {
+	case ID_STM32H7Bx:
+		pin_defs = stm32h7bx_ospi_pins;
+		break;
+	case ID_STM32H72x:
+		pin_defs = stm32h72x_ospi_pins;
+		break;
+	default:
+		DEBUG_ERROR("No pin table for part id %x\n", target->part_id);
+		return false;
+	}
+
+	size_t bank;
+	if (!stm32h7_parse_number(argv[1], &bank) || bank < 1 || bank > 2) {
+		DEBUG_ERROR("Invalid bank specified\n");
+		return false;
+	}
+	--bank;
+
+	uint16_t pins[STM32H7_SPI_PIN_COUNT] = {0};
+	for (size_t i = 0; i < STM32H7_SPI_PIN_COUNT; ++i) {
+		pins[i] = stm32h7_spi_parse_pin(argv[2 + i]) | (i << STM32H7_SPI_PIN_TYPE_SHIFT);
+		if ((pins[i] & 1) != 0)
+			return false;
+
+		// Find a matching (full) pin def
+		for (size_t j = 0;; ++j) {
+			if ((pin_defs[j] & STM32H7_SPI_PIN_MATCH_MASK) == (pins[i] & STM32H7_SPI_PIN_MATCH_MASK)) {
+				pins[i] = pin_defs[j];
+				break;
+			}
+			if (pin_defs[j] == 0) {
+				DEBUG_ERROR("No match for pin %s\n", argv[2 + i]);
+				return false;
+			}
+		}
+	}
+
+	// PICO, POCI need to be on the same I/O manager port and nibble
+	if ((pins[STM32H7_SPI_PIN_TYPE_PICO] & STM32H7_SPI_PIN_IOM_MASK) !=
+		(pins[STM32H7_SPI_PIN_TYPE_POCI] & STM32H7_SPI_PIN_IOM_MASK)) {
+		DEBUG_ERROR("PICO/POCI must be on the same I/O manager port and nibble\n");
+		return false;
+	}
+
+	// We have a valid configuration. Copy it somewhere safe, perform the pin setup and add the flash
+	stm32h7_priv_s *const priv = (stm32h7_priv_s *)target->target_storage;
+	memcpy(&priv->spi_pins[bank], pins, sizeof(uint16_t) * STM32H7_SPI_PIN_COUNT);
+
+	const target_addr32_t bank_start = bank == 0 ? STM32H7_OCTOSPI1_BANK : STM32H7_OCTOSPI2_BANK;
+	switch (target->part_id) {
+	case ID_STM32H7Bx:
+	case ID_STM32H72x: {
+		stm32h7_ospi_prepare(target, bank);
+		spi_flash_id_s flash_id;
+		stm32h7_ospi_read(target, SPI_FLASH_CMD_READ_JEDEC_ID, 0, &flash_id, sizeof(flash_id), bank_start);
+
+		spi_flash_s *const flash = bmp_spi_add_flash(target, bank_start, 1U << flash_id.capacity, stm32h7_ospi_read,
+			stm32h7_ospi_write, stm32h7_ospi_run_command);
+		flash->flash.prepare = stm32h7_ospi_flash_prepare;
+		break;
+	}
+	case ID_STM32H74x: {
+		if (bank > 0) {
+			DEBUG_ERROR("Bank %ld does not exist\n", bank);
+			return false;
+		}
+
+		spi_flash_s *const flash = bmp_spi_add_flash(target, bank_start, STM32H7_OCTOSPI_BANK_SIZE, stm32h7_qspi_read,
+			stm32h7_qspi_write, stm32h7_qspi_run_command);
+		// TODO
+		// flash->flash.prepare = stm32h7_qspi_flash_prepare;
+		(void)flash;
+		break;
+	}
+	}
 
 	return true;
 }

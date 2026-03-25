@@ -222,3 +222,46 @@ mspm0_stub = custom_target(
 	output: 'mspm0.stub',
 	capture: true,
 )
+
+stm32h7_stub_elf = executable(
+	'stm32h7_stub',
+	'stm32h7.c',
+	c_args: [
+		'-mcpu=cortex-m7',
+		stub_build_args
+	],
+	link_args: [
+		'-mcpu=cortex-m7',
+		stub_build_args,
+		'-T', '@0@/stm32h7.ld'.format(meson.current_source_dir()),
+	],
+	link_depends: files('stm32h7.ld'),
+	pie: false,
+	install: false,
+)
+
+stm32h7_stub_bin = custom_target(
+	'stm32h7_stub-bin',
+	command: [
+		objcopy,
+		'-Obinary',
+		'-j.text',
+		'@INPUT@',
+		'@OUTPUT@'
+	],
+	input: stm32h7_stub_elf,
+	output: 'stm32h7_stub.bin'
+)
+
+stm32h7_stub = custom_target(
+	'stm32h_stub-hex',
+	command: [
+		hexdump,
+		'-v',
+		'-e', '/2 "0x%04X, "',
+		'@INPUT@'
+	],
+	input: stm32h7_stub_bin,
+	output: 'stm32h7.stub',
+	capture: true,
+)

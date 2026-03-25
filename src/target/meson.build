@@ -334,7 +334,7 @@ target_stm = declare_dependency(
 		'stm32l4.c',
 		'stm32mp15.c',
 		'stm32wb0.c',
-	),
+	) + stm32h7_stub,
 	compile_args: ['-DCONFIG_STM=1'],
 	dependencies: [target_cortexm, target_stm_common, target_stm32f1, target_stm32f4],
 )
