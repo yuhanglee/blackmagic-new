@@ -1218,13 +1218,13 @@ static bool stm32h7_cmd_setup_spi(target_s *const target, const int argc, const 
 		pin_defs = stm32h72x_ospi_pins;
 		break;
 	default:
-		DEBUG_ERROR("No pin table for part id %x\n", target->part_id);
+		tc_printf(target, "No pin table for part id %08x\n", target->part_id);
 		return false;
 	}
 
 	size_t bank;
 	if (!stm32h7_parse_number(argv[1], &bank) || bank < 1 || bank > 2) {
-		DEBUG_ERROR("Invalid bank specified\n");
+		tc_printf(target, "Bank %d does not exist\n", (unsigned int)bank);
 		return false;
 	}
 	--bank;
@@ -1242,7 +1242,7 @@ static bool stm32h7_cmd_setup_spi(target_s *const target, const int argc, const 
 				break;
 			}
 			if (pin_defs[j] == 0) {
-				DEBUG_ERROR("No match for pin %s\n", argv[2 + i]);
+				tc_printf(target, "No match for pin %s\n", argv[2 + i]);
 				return false;
 			}
 		}
@@ -1251,7 +1251,7 @@ static bool stm32h7_cmd_setup_spi(target_s *const target, const int argc, const 
 	// PICO, POCI need to be on the same I/O manager port and nibble
 	if ((pins[STM32H7_SPI_PIN_TYPE_PICO] & STM32H7_SPI_PIN_IOM_MASK) !=
 		(pins[STM32H7_SPI_PIN_TYPE_POCI] & STM32H7_SPI_PIN_IOM_MASK)) {
-		DEBUG_ERROR("PICO/POCI must be on the same I/O manager port and nibble\n");
+		tc_printf(target, "PICO/POCI must be on the same I/O manager port and nibble\n");
 		return false;
 	}
 
@@ -1274,7 +1274,8 @@ static bool stm32h7_cmd_setup_spi(target_s *const target, const int argc, const 
 	}
 	case ID_STM32H74x: {
 		if (bank > 0) {
-			DEBUG_ERROR("Bank %ld does not exist\n", bank);
+			tc_printf(target, "Bank %d does not exist\n", (unsigned int)bank);
+
 			return false;
 		}
 
@@ -1286,6 +1287,8 @@ static bool stm32h7_cmd_setup_spi(target_s *const target, const int argc, const 
 		break;
 	}
 	}
+
+	tc_printf(target, "Reattach to update the memory map.\n");
 
 	return true;
 }
