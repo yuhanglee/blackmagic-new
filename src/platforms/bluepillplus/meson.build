@@ -36,7 +36,6 @@ probe_bluepillplus_dfu_sources = files('usbdfu.c')
 
 probe_bluepillplus_args = [
 	'-DDFU_SERIAL_LENGTH=9',
-	'-DBLACKMAGIC',
 ]
 
 trace_protocol = get_option('trace_protocol')
