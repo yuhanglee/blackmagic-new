@@ -690,8 +690,11 @@ static uint32_t riscv_hart_discover_isa(riscv_hart_s *const hart)
 	data_registers &= RV_DM_ABST_STATUS_DATA_COUNT;
 	DEBUG_INFO("Hart has %" PRIu32 " data registers and %u progbuf registers\n", data_registers, hart->progbuf_size);
 	/* Memory access using less than 2 progbuf slots is not supported yet */
-	if (hart->progbuf_size >= 2)
+	if (hart->progbuf_size >= 1)
 		hart->flags |= RV_HART_FLAG_MEMORY_PROGBUF;
+	/* TODO: should run a test read using abstract autoexec */
+	if (hart->progbuf_size >= 2)
+		hart->flags |= RV_HART_FLAG_ABSTRACTAUTO;
 	/* Check we have at least enough data registers for arg0 */
 	if (data_registers >= 4)
 		hart->access_width = 128U;

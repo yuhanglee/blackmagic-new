@@ -621,9 +621,11 @@ static void riscv32_progbuf_mem_read(
 	/* Fill the program buffer */
 	if (!riscv_dm_write(hart->dbg_module, RV_DM_PROGBUF_BASE, progbuf_read[0]))
 		return;
+	if (!riscv_dm_write(hart->dbg_module, RV_DM_PROGBUF_BASE + 1, progbuf_read[1]))
+		return;
 	/* Append literal ebreak (if impebreak is not reached) */
-	if (hart->progbuf_size > 1) {
-		if (!riscv_dm_write(hart->dbg_module, RV_DM_PROGBUF_BASE + 1, RV_EBREAK))
+	if (hart->progbuf_size > 2) {
+		if (!riscv_dm_write(hart->dbg_module, RV_DM_PROGBUF_BASE + 2, RV_EBREAK))
 			return;
 	}
 
@@ -632,10 +634,9 @@ static void riscv32_progbuf_mem_read(
 	riscv_csr_read(hart, RV_GPR_A0, &a0_save);
 	riscv_csr_read(hart, RV_GPR_A0 + 1, &a1_save);
 
-	uint8_t *const data = (uint8_t *)dest;
-	for (size_t offset = 0; offset < len; offset += access_length) {
+	{
 		/* Write the source address to DATA0 */
-		if (!riscv_dm_write(hart->dbg_module, RV_DM_DATA0, src + offset))
+		if (!riscv_dm_write(hart->dbg_module, RV_DM_DATA0, src))
 			return;
 		/* Copy the source address from DATA0 to GPR A0 and launch the progbuf postexec */
 		const uint32_t abstract_command1 = RV_DM_ABST_CMD_ACCESS_REG | RV_ABST_WRITE | RV_REG_XFER | RV_ABST_POSTEXEC |
@@ -645,24 +646,36 @@ static void riscv32_progbuf_mem_read(
 		result &= riscv_command_wait_complete(hart);
 		if (!result)
 			return;
-#if 1
+
 		/* Copy the read value from GPR A1 to DATA0 */
-		const uint32_t abstract_command2 =
-			RV_DM_ABST_CMD_ACCESS_REG | RV_ABST_READ | RV_REG_XFER | RV_REG_ACCESS_32_BIT | (RV_GPR_A0 + 1);
+		const uint32_t abstract_command2 = RV_DM_ABST_CMD_ACCESS_REG | RV_ABST_READ | RV_REG_XFER | RV_ABST_POSTEXEC |
+			RV_REG_ACCESS_32_BIT | (RV_GPR_A0 + 1);
 		result = riscv_dm_write(hart->dbg_module, RV_DM_ABST_COMMAND, abstract_command2);
 		result &= riscv_command_wait_complete(hart);
 		if (!result)
 			return;
+
+		/* If Abstract Command Autoexec is supported, then use efficient sequential reads */
+		if (len / access_length > 1 && hart->flags & RV_HART_FLAG_ABSTRACTAUTO)
+			riscv_dm_write(hart->dbg_module, RV_DM_ABST_AUTO, RV_ABST_AUTO_DATA0);
+	}
+
+	uint8_t *const data = (uint8_t *)dest;
+	for (size_t offset = 0; offset < len - access_length; offset += access_length) {
 		/* Extract the read value from DATA0 */
 		uint32_t value = 0;
 		if (!riscv_dm_read(hart->dbg_module, RV_DM_DATA0, &value))
 			return;
-#else
-		uint32_t value = 0;
-		riscv_csr_read(hart, RV_GPR_A0, &value);
-#endif
 		riscv32_unpack_data(data + offset, value, access_width);
 	}
+
+	if (len / access_length > 1 && hart->flags & RV_HART_FLAG_ABSTRACTAUTO)
+		riscv_dm_write(hart->dbg_module, RV_DM_ABST_AUTO, 0);
+	/* Get last value read from memory */
+	uint32_t value_last = 0;
+	if (!riscv_dm_read(hart->dbg_module, RV_DM_DATA0, &value_last))
+		return;
+	riscv32_unpack_data(data + len - access_length, value_last, access_width);
 
 	riscv_csr_write(hart, RV_GPR_A0, &a0_save);
 	riscv_csr_write(hart, RV_GPR_A0 + 1, &a1_save);

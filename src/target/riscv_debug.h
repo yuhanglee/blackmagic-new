@@ -102,6 +102,7 @@ typedef enum riscv_match_size {
 #define RV_HART_FLAG_MEMORY_SYSBUS      (1U << 4U)
 #define RV_HART_FLAG_DATA_GPR_ONLY      (1U << 5U) /* Hart supports Abstract Data commands for GPRs only */
 #define RV_HART_FLAG_MEMORY_PROGBUF     (1U << 6U)
+#define RV_HART_FLAG_ABSTRACTAUTO       (1U << 7U)
 
 typedef struct riscv_dmi riscv_dmi_s;
 
@@ -181,6 +182,7 @@ typedef struct riscv_hart {
 #define RV_DM_DATA3             0x07U
 #define RV_DM_ABST_CTRLSTATUS   0x16U
 #define RV_DM_ABST_COMMAND      0x17U
+#define RV_DM_ABST_AUTO         0x18U
 #define RV_DM_SYSBUS_CTRLSTATUS 0x38U
 #define RV_DM_SYSBUS_ADDR0      0x39U
 #define RV_DM_SYSBUS_ADDR1      0x3aU
@@ -206,6 +208,11 @@ typedef struct riscv_hart {
 
 #define RV_ABST_MEM_ADDR_POST_INC 0x00080000U
 #define RV_ABST_MEM_ACCESS_SHIFT  20U
+
+#define RV_ABST_AUTO_DATA0        0x1U
+#define RV_ABST_AUTO_DATA_MASK    0xfffU
+#define RV_ABST_AUTO_PROGBUF0     0x10000U
+#define RV_ABST_AUTO_PROGBUF_MASK 0xffff0000U
 
 #define RV_SYSBUS_MEM_ADDR_POST_INC 0x00010000U
 #define RV_SYSBUS_MEM_READ_ON_ADDR  0x00100000U
