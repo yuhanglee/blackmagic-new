@@ -88,6 +88,7 @@ if is_firmware_build
 		'mm32': 'MindMotion parts',
 		'nrf': 'nRF series parts',
 		'nxp': 'Kinetis series parts',
+		'hpmicro': 'Hpmicro series parts',
 		'puya': 'Puya PY32 series parts',
 		'renesas': 'Renesas parts',
 		'rp': 'Raspberry Pi MCUs (RP2040, RP2350)',
@@ -234,6 +235,14 @@ target_nxp = declare_dependency(
 	),
 	compile_args: ['-DCONFIG_NXP=1'],
 	dependencies: target_cortexm,
+)
+
+target_hpmicro = declare_dependency(
+	sources: files(
+		'hpm_xpi.c',
+	),
+	compile_args: ['-DCONFIG_HPM=1'],
+	dependencies: target_riscv32,
 )
 
 target_puya = declare_dependency(
@@ -443,6 +452,7 @@ libbmd_target_deps = [
 	target_mm32,
 	target_nrf,
 	target_nxp,
+	target_hpmicro,
 	target_puya,
 	target_renesas_ra,
 	target_renesas_rz,

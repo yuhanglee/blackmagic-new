@@ -43,6 +43,7 @@ option(
 		'mm32',
 		'nrf',
 		'nxp',
+		'hpmicro',
 		'puya',
 		'renesas',
 		'rp',
