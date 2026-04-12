@@ -717,9 +717,11 @@ static void riscv32_progbuf_mem_write(
 	/* Fill the program buffer */
 	if (!riscv_dm_write(hart->dbg_module, RV_DM_PROGBUF_BASE, progbuf_write[0]))
 		return;
+	if (!riscv_dm_write(hart->dbg_module, RV_DM_PROGBUF_BASE + 1, progbuf_write[1]))
+		return;
 	/* Append literal ebreak (if impebreak is not reached) */
-	if (hart->progbuf_size > 1) {
-		if (!riscv_dm_write(hart->dbg_module, RV_DM_PROGBUF_BASE + 1, RV_EBREAK))
+	if (hart->progbuf_size > 2) {
+		if (!riscv_dm_write(hart->dbg_module, RV_DM_PROGBUF_BASE + 2, RV_EBREAK))
 			return;
 	}
 
@@ -728,22 +730,23 @@ static void riscv32_progbuf_mem_write(
 	riscv_csr_read(hart, RV_GPR_A0, &a0_save);
 	riscv_csr_read(hart, RV_GPR_A0 + 1, &a1_save);
 
-	const uint8_t *const data = (const uint8_t *)src;
-	for (size_t offset = 0; offset < len; offset += access_length) {
-		/* Copy the destination address from DATA0 to GPR A0 */
-		if (!riscv_dm_write(hart->dbg_module, RV_DM_DATA0, dest + offset))
+	{
+#if 1
+		/* Prepare the destination address in GPR A0 */
+		if (!riscv_dm_write(hart->dbg_module, RV_DM_DATA0, dest))
 			return;
-		/* Copy the source address from DATA0 to GPR A0 */
 		const uint32_t abstract_command1 =
 			RV_DM_ABST_CMD_ACCESS_REG | RV_ABST_WRITE | RV_REG_XFER | RV_REG_ACCESS_32_BIT | RV_GPR_A0;
 		bool result = riscv_dm_write(hart->dbg_module, RV_DM_ABST_COMMAND, abstract_command1);
 		result &= riscv_command_wait_complete(hart);
 		if (!result)
 			return;
-		//riscv_csr_write(hart, RV_GPR_A0, dest + offset);
-
+#else
+		const uint32_t dest_addr = dest;
+		riscv_csr_write(hart, RV_GPR_A0, &dest_addr);
+#endif
 		/* Pack the data to write into GPR A1 */
-		uint32_t value = riscv32_pack_data(data + offset, access_width);
+		uint32_t value = riscv32_pack_data(src, access_width);
 		if (!riscv_dm_write(hart->dbg_module, RV_DM_DATA0, value))
 			return;
 		/* Copy the write value from DATA0 to GPR A1 and launch the progbuf postexec */
@@ -753,8 +756,23 @@ static void riscv32_progbuf_mem_write(
 		result &= riscv_command_wait_complete(hart);
 		if (!result)
 			return;
-		//riscv_csr_write(hart, RV_GPR_A1, value);
+
+		/* If Abstract Command Autoexec is supported, then use efficient sequential reads */
+		if (len / access_length > 1 && hart->flags & RV_HART_FLAG_ABSTRACTAUTO)
+			riscv_dm_write(hart->dbg_module, RV_DM_ABST_AUTO, RV_ABST_AUTO_DATA0);
 	}
+
+	const uint8_t *const data = (const uint8_t *)src;
+	for (size_t offset = access_length; offset < len; offset += access_length) {
+		/* Pack the data to write into GPR A1 */
+		uint32_t value = riscv32_pack_data(data + offset, access_width);
+		/* Hammer the write through DATA0 */
+		if (!riscv_dm_write(hart->dbg_module, RV_DM_DATA0, value))
+			return;
+	}
+
+	if (len / access_length > 1 && hart->flags & RV_HART_FLAG_ABSTRACTAUTO)
+		riscv_dm_write(hart->dbg_module, RV_DM_ABST_AUTO, 0);
 
 	riscv_csr_write(hart, RV_GPR_A0, &a0_save);
 	riscv_csr_write(hart, RV_GPR_A0 + 1, &a1_save);
